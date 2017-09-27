@@ -1,0 +1,157 @@
+Welcome to the TestApplicationForReddit wiki!
+#include <stdio.h>
+#include <mpi.h> 
+
+int main(int argc, char **argv) {
+	//шапка
+	if (MPI_Init(&argc, &argv)) return 1;
+	int rank, size;
+	if (MPI_Comm_size(MPI_COMM_WORLD, &size)) {
+		MPI_Finalize();
+		return 2;
+	}
+	if (MPI_Comm_rank(MPI_COMM_WORLD, &rank)) {
+		MPI_Finalize();
+		return 3;
+	} 
+	FILE *f;
+	char name[15] ="\0";
+	sprintf(name, "rank%d.dat" ,rank); //формирование имени файла
+	if ((f=fopen(name, "w")) == NULL) { //открытие файла
+		fprintf(stderr, "Fileerror");
+	}
+	fprintf(f, "size = %d, rank = %d", size, rank); //Печать в файл
+	fclose(f); //закрытие файла
+	MPI_Finalize();
+	return 0;
+}
+
+
+
+
+#include <stdio.h>
+#include <mpi.h> 
+
+int main(int argc, char **argv) {
+	//шапка
+	if (MPI_Init(&argc, &argv)) return 1;
+	int rank, size;
+	if (MPI_Comm_size(MPI_COMM_WORLD, &size)) {
+		MPI_Finalize();
+		return 2;
+	}
+	if (MPI_Comm_rank(MPI_COMM_WORLD, &rank)) {
+		MPI_Finalize();
+		return 3;
+	}
+	MPI_Status *status;
+	FILE *f;
+	int msgtag = 7;
+	if (!rank) { //если процесс нулевой
+		int k;
+		for (int i=1; i<size; i++) {
+			k=i; //пересылаем всем процессам, начиная с первого число k
+			MPI_Send(&k, 0, MPI_INT, i, msgtag, MPI_COMM_WORLD);
+		}
+		//открываем файл
+		f = fopen ("rez.dat", "w");
+	} else {
+		int tmp;
+		//открываем файл на добавление
+		f = fopen("rez.dat", "a");	
+		//получаем число от нулевого процесса
+		MPI_Recv(&tmp, 1, MPI_INT, 0, msgtag, MPI_COMM_WORLD, status);
+		fprintf(f, "%d\n", tmp);
+		fclose(f);
+		//синхронизация
+		MPI_Barrier(MPI_COMM_WORLD);		
+	}
+ 	MPI_Finalize();
+	return 0;
+}
+
+
+
+#include <stdio.h>
+#include <mpi.h> 
+#include <math.h> 
+
+//границы
+const double a = 0.0;
+const double b = 2.0;
+//шаг
+const double h = 0.00001;
+
+//функция под интегралом
+double fnc(double x){
+	return 1/(sqrt(1+3*x+2*x*x));
+}
+
+int main(int argc, char **argv) {
+	//шапка
+	if (MPI_Init(&argc, &argv)) return 1;
+	int rank, size;
+	if (MPI_Comm_size(MPI_COMM_WORLD, &size)) {
+		MPI_Finalize();
+		return 2;
+	}
+	if (MPI_Comm_rank(MPI_COMM_WORLD, &rank)) {
+		MPI_Finalize();
+		return 3;
+	}
+	MPI_Status *status;
+	int msgtag = 7;
+
+	int i;
+	double current_a, current_b, diff, current_h;
+	if (!rank) { //если процесс нулевой
+		diff = (b-a) / size; //размер диапазона для подчиненных процессов
+		current_a = a + diff; //первый диапазон для текущего процесса
+		current_h = h;
+		for (i=1; i<size; i++) {
+			current_b = current_a + diff - h;
+			//посылаем переменные подчиненным процессам
+			MPI_Send(&current_a, 1, MPI_DOUBLE, i, msgtag, MPI_COMM_WORLD);
+			MPI_Send(&current_b, 1, MPI_DOUBLE, i, msgtag+1, MPI_COMM_WORLD);
+			MPI_Send(&current_h, 1, MPI_DOUBLE, i, msgtag+2, MPI_COMM_WORLD);
+			current_a += diff;
+			
+		}
+		current_a = a;
+		current_b = a + diff - h;
+	} else {
+		//получаем переменные от нулевого процесса
+		MPI_Recv(&current_a, 1, MPI_DOUBLE, 0 ,msgtag, MPI_COMM_WORLD, status);
+		MPI_Recv(&current_b, 1, MPI_DOUBLE, 0 ,msgtag + 1, MPI_COMM_WORLD, status);
+		MPI_Recv(&current_h, 1, MPI_DOUBLE, 0 ,msgtag + 2, MPI_COMM_WORLD, status);
+	}
+	
+	double s = 0, s1;
+	//выполнение расчета интеграла процессами в своих диапазонах
+	for(current_a += current_h; current_a <= current_b; current_a += current_h) {
+		s += current_h * fnc(current_a);
+	}
+	if (!rank) {//нулевой процесс
+		for (i=1; i < size; i++) {
+			//получаем результат от подчиненных процессов и складываем в результат интеграла
+			MPI_Recv(&s1, 1, MPI_DOUBLE, i, msgtag+3, MPI_COMM_WORLD, status);
+			s += s1;
+		}
+		FILE *f;
+		char name[15] ="\0";
+		sprintf(name, "result.dat"); //формирование имени файла
+		if ((f=fopen(name, "w")) == NULL) { //открытие файла
+			fprintf(stderr, "Fileerror");
+		}
+		fprintf(f, "Integral value: %.4f\n", s);
+		fclose(f); //закрытие файла
+	} else {
+		//посылаем результат своей части нулевому процессу
+		MPI_Send(&s, 1, MPI_DOUBLE, 0, msgtag+3, MPI_COMM_WORLD);
+	}
+	
+ 	MPI_Finalize();
+	return 0;
+}
+
+
